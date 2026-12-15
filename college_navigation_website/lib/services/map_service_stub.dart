@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Status values emitted by the Google Maps JavaScript API loader.
+/// Status values emitted by the interactive campus map loader.
 enum CampusMapStatus {
   idle,
   loading,
@@ -43,7 +43,7 @@ class CampusMapService {
 
   Widget buildMapView() {
     return const Center(
-      child: Text('Google Maps Web view is available when running in a browser.'),
+      child: Text('Interactive Campus Map is available when running in a browser.'),
     );
   }
 }

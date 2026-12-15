@@ -40,21 +40,14 @@
   ];
 
   let mapInstance = null;
-  let infoWindow = null;
   const markersById = {};
-  let sdkState = "idle"; // idle | loading | ready | unconfigured | auth_error | load_error
+  let sdkState = "idle"; // idle | loading | ready | load_error
   let statusCallback = null;
   let markerClickCallback = null;
   let pendingContainer = null;
   let pendingFocus = null;
-
-  function getApiKey() {
-    const cfg = window.CAMPUS_MAPS_CONFIG;
-    if (!cfg || !cfg.apiKey) return "";
-    const key = String(cfg.apiKey).trim();
-    if (!key || key === "YOUR_GOOGLE_MAPS_API_KEY") return "";
-    return key;
-  }
+  let resizeObserver = null;
+  let leafletLoadPromise = null;
 
   function emitStatus(state, message) {
     sdkState = state;
@@ -73,54 +66,141 @@
       .replace(/"/g, "&quot;");
   }
 
-  function openInfoForBuilding(b, viaDesignForE) {
-    if (!mapInstance || !infoWindow || !markersById[b.id]) return;
+  function buildPopupHtml(b, viaDesignForE) {
     const banner = viaDesignForE
       ? '<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:#fff7e6;border-left:4px solid #f5a623;color:#5c3d00;font-size:12px;"><strong>Navigating to E Building?</strong><br/>E Building can only be accessed through Design Building. Enter here to reach E Wing rooms.</div>'
       : (b.note
           ? '<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:#fff7e6;border-left:4px solid #f5a623;color:#5c3d00;font-size:12px;">' + escapeHtml(b.note) + '</div>'
           : "");
 
-    const html =
+    return (
       '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:260px;color:#141b2d;line-height:1.4;">' +
       '<div style="font-weight:700;font-size:15px;color:#0b1f4d;">' + escapeHtml(b.name) + '</div>' +
       '<div style="font-size:12px;color:#4b5563;margin-top:3px;">' + escapeHtml(b.subtitle) + '</div>' +
       '<div style="font-size:11px;color:#1f4fd8;margin-top:6px;font-family:monospace;">GPS: ' +
       b.lat.toFixed(6) + ', ' + b.lng.toFixed(6) + '</div>' +
       banner +
-      '</div>';
+      '</div>'
+    );
+  }
 
-    infoWindow.setContent(html);
-    infoWindow.open({ anchor: markersById[b.id], map: mapInstance });
+  function createBuildingIcon(b) {
+    const bg = b.id === "bld_design" ? "#1f4fd8" : "#0b1f4d";
+    return window.L.divIcon({
+      className: "mitaoe-map-pin-wrapper",
+      html:
+        '<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">' +
+        '<div style="width:34px;height:34px;border-radius:50%;background:' + bg + ';color:#ffffff;border:3px solid #ffffff;box-shadow:0 3px 10px rgba(15,23,42,0.35);display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;font-weight:800;font-size:12px;">' +
+        escapeHtml(b.shortLabel) +
+        '</div>' +
+        '<div style="margin-top:3px;padding:2px 6px;border-radius:999px;background:rgba(15,23,42,0.85);color:#ffffff;font-family:system-ui,-apple-system,sans-serif;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.2);">' +
+        escapeHtml(b.name) +
+        '</div>' +
+        '</div>',
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+      popupAnchor: [0, -38]
+    });
+  }
+
+  function ensureLeafletLoaded() {
+    if (window.L) {
+      return Promise.resolve(window.L);
+    }
+    if (leafletLoadPromise) {
+      return leafletLoadPromise;
+    }
+
+    leafletLoadPromise = new Promise(function (resolve, reject) {
+      if (!document.querySelector('link[href*="leaflet.css"]')) {
+        const css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+        document.head.appendChild(css);
+      }
+
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
+      script.async = true;
+      script.onload = function () {
+        if (window.L) {
+          resolve(window.L);
+        } else {
+          reject(new Error("Leaflet loaded without window.L"));
+        }
+      };
+      script.onerror = function () {
+        reject(new Error("Failed to load Leaflet library"));
+      };
+      document.head.appendChild(script);
+    });
+
+    return leafletLoadPromise;
   }
 
   function renderMapIntoContainer(container) {
-    if (!container || !window.google || !window.google.maps) return;
-    mapInstance = new window.google.maps.Map(container, {
-      center: CAMPUS_CENTER,
+    if (!container || !window.L) return;
+
+    if (resizeObserver) {
+      try {
+        resizeObserver.disconnect();
+      } catch (_) {}
+      resizeObserver = null;
+    }
+    if (mapInstance) {
+      try {
+        mapInstance.remove();
+      } catch (_) {}
+      mapInstance = null;
+    }
+
+    container.innerHTML = "";
+    const L = window.L;
+
+    const streetLayer = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        maxZoom: 20,
+        attribution: "&copy; OpenStreetMap contributors"
+      }
+    );
+
+    const satelliteLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      {
+        maxZoom: 20,
+        attribution: "Tiles &copy; Esri"
+      }
+    );
+
+    mapInstance = L.map(container, {
+      center: [CAMPUS_CENTER.lat, CAMPUS_CENTER.lng],
       zoom: 18,
-      mapTypeControl: true,
-      streetViewControl: false,
-      fullscreenControl: true,
+      layers: [streetLayer],
       zoomControl: true
     });
-    infoWindow = new window.google.maps.InfoWindow();
+
+    L.control.layers(
+      {
+        "Street Map": streetLayer,
+        "Satellite": satelliteLayer
+      },
+      null,
+      { position: "topright" }
+    ).addTo(mapInstance);
 
     VERIFIED_BUILDINGS.forEach(function (b) {
-      const marker = new window.google.maps.Marker({
-        position: { lat: b.lat, lng: b.lng },
-        map: mapInstance,
-        title: b.name,
-        label: {
-          text: b.shortLabel,
-          color: "#ffffff",
-          fontWeight: "bold",
-          fontSize: "12px"
-        }
-      });
+      const marker = L.marker([b.lat, b.lng], {
+        icon: createBuildingIcon(b),
+        title: b.name
+      }).addTo(mapInstance);
+
+      marker.bindPopup(buildPopupHtml(b, false));
       markersById[b.id] = marker;
-      marker.addListener("click", function () {
-        openInfoForBuilding(b, false);
+
+      marker.on("click", function () {
+        marker.setPopupContent(buildPopupHtml(b, false));
+        marker.openPopup();
         if (typeof markerClickCallback === "function") {
           try {
             markerClickCallback(b.id);
@@ -129,29 +209,33 @@
       });
     });
 
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(function () {
+        if (mapInstance) {
+          mapInstance.invalidateSize();
+        }
+      });
+      resizeObserver.observe(container);
+    }
+
+    requestAnimationFrame(function () {
+      if (mapInstance) mapInstance.invalidateSize();
+    });
+    setTimeout(function () {
+      if (mapInstance) mapInstance.invalidateSize();
+    }, 200);
+
+    emitStatus("ready", "Interactive campus map loaded.");
+
     if (pendingFocus) {
       window.campusMapsBridge.focusBuilding(pendingFocus.id, pendingFocus.viaDesign);
       pendingFocus = null;
     }
   }
 
-  window.gm_authFailure = function () {
-    emitStatus(
-      "auth_error",
-      "Google Maps authentication failed. Check that Maps JavaScript API is enabled and your HTTP referrer restrictions allow this origin."
-    );
-  };
-
-  window.__campusMapsReady = function () {
-    emitStatus("ready", "Google Maps loaded.");
-    if (pendingContainer) {
-      renderMapIntoContainer(pendingContainer);
-    }
-  };
-
   window.campusMapsBridge = {
     isConfigured: function () {
-      return getApiKey().length > 0;
+      return true;
     },
     getStatus: function () {
       return sdkState;
@@ -162,40 +246,24 @@
     },
     mountMap: function (container) {
       pendingContainer = container;
-      const key = getApiKey();
-      if (!key) {
-        emitStatus(
-          "unconfigured",
-          "Google Maps API key is not configured. Copy web/maps_config.example.js to web/maps_config.js and add a valid Maps JavaScript API key."
-        );
-        return;
-      }
-
-      if (window.google && window.google.maps) {
-        emitStatus("ready", "Google Maps loaded.");
+      if (window.L) {
         renderMapIntoContainer(container);
         return;
       }
 
-      if (sdkState === "loading") {
-        return;
-      }
-
-      emitStatus("loading", "Loading Google Maps...");
-      const script = document.createElement("script");
-      script.src =
-        "https://maps.googleapis.com/maps/api/js?key=" +
-        encodeURIComponent(key) +
-        "&callback=__campusMapsReady";
-      script.async = true;
-      script.defer = true;
-      script.onerror = function () {
-        emitStatus(
-          "load_error",
-          "Unable to load Google Maps JavaScript API. Check your internet connection or API configuration."
-        );
-      };
-      document.head.appendChild(script);
+      emitStatus("loading", "Loading Campus Map...");
+      ensureLeafletLoaded()
+        .then(function () {
+          if (pendingContainer) {
+            renderMapIntoContainer(pendingContainer);
+          }
+        })
+        .catch(function () {
+          emitStatus(
+            "load_error",
+            "Unable to load OpenStreetMap tiles. Please check your internet connection and reload."
+          );
+        });
     },
     focusBuilding: function (buildingId, viaDesignForE) {
       const targetId = buildingId === "bld_e_building" ? "bld_design" : buildingId;
@@ -203,20 +271,22 @@
         return x.id === targetId;
       });
       if (!b) return;
-      if (!mapInstance) {
-        pendingFocus = { id: targetId, viaDesign: !!viaDesignForE || buildingId === "bld_e_building" };
+      const isViaDesign = !!viaDesignForE || buildingId === "bld_e_building";
+      if (!mapInstance || !markersById[b.id]) {
+        pendingFocus = { id: targetId, viaDesign: isViaDesign };
         return;
       }
-      mapInstance.panTo({ lat: b.lat, lng: b.lng });
-      mapInstance.setZoom(19);
-      openInfoForBuilding(b, !!viaDesignForE || buildingId === "bld_e_building");
+      mapInstance.setView([b.lat, b.lng], 19, { animate: true });
+      const marker = markersById[b.id];
+      marker.setPopupContent(buildPopupHtml(b, isViaDesign));
+      marker.openPopup();
     },
     resetCenter: function () {
       if (!mapInstance) return;
-      if (infoWindow) infoWindow.close();
-      mapInstance.panTo(CAMPUS_CENTER);
-      mapInstance.setZoom(18);
+      mapInstance.closePopup();
+      mapInstance.setView([CAMPUS_CENTER.lat, CAMPUS_CENTER.lng], 18, {
+        animate: true
+      });
     }
   };
 })();
-

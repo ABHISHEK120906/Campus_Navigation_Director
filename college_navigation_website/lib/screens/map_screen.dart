@@ -234,7 +234,7 @@ class _MapScreenState extends State<MapScreen> {
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                label: const Text('Loading Google Maps...'),
+                label: const Text('Loading Campus Map...'),
               ),
             ),
           if (showFallbackOverlay)
@@ -250,18 +250,14 @@ class _MapScreenState extends State<MapScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            _mapStatus == CampusMapStatus.unconfigured
-                                ? Icons.vpn_key_outlined
-                                : Icons.cloud_off_outlined,
+                          const Icon(
+                            Icons.map_outlined,
                             size: 48,
-                            color: const Color(0xFFD97706),
+                            color: Color(0xFFD97706),
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            _mapStatus == CampusMapStatus.unconfigured
-                                ? 'Google Maps API Key Required'
-                                : 'Google Maps Unavailable',
+                            'Campus Map Unavailable',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.w800,
@@ -271,7 +267,7 @@ class _MapScreenState extends State<MapScreen> {
                           Text(
                             _statusMessage.isNotEmpty
                                 ? _statusMessage
-                                : 'Configure web/maps_config.js with a valid Google Maps JavaScript API key and enable Maps JavaScript API.',
+                                : 'Interactive OpenStreetMap view loads in a web browser with an internet connection.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium,
                           ),

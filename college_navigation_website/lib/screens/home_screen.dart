@@ -106,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'A fast, offline-ready campus directory with verified Google Maps building pins and browser-based QR code identification for students, faculty, and visitors.',
+                      'A fast, offline-ready campus directory with verified campus map building pins and browser-based QR code identification for students, faculty, and visitors.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white70,
@@ -249,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 icon: Icons.location_on_outlined,
                                 title: 'Interactive Campus Map',
                                 description:
-                                    'View verified Google Maps pins for A Wing, D Wing, H Wing, and Design Building, including E Building entrance rules.',
+                                    'View verified campus map pins for A Wing, D Wing, H Wing, and Design Building, including E Building entrance rules.',
                                 buttonLabel: 'View Campus Map',
                                 onTap: () => widget.onNavigateTab(CampusTab.map),
                               ),
