@@ -88,3 +88,4 @@ class MapTargetResolution {
   final double? longitude;
   final String entranceInstruction;
 }
+

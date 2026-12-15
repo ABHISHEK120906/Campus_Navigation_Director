@@ -4,3 +4,4 @@
 window.CAMPUS_MAPS_CONFIG = {
   apiKey: "YOUR_GOOGLE_MAPS_API_KEY"
 };
+

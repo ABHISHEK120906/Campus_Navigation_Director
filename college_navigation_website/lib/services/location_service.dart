@@ -215,3 +215,4 @@ class LocationService extends ChangeNotifier {
     );
   }
 }
+
